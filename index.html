@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Who is speaking?</title>
+<meta name="description" content="Teach a glass orb two voices, then let it guess who is talking. Runs entirely in your browser.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='13' fill='white' stroke='%2314141a' stroke-width='3'/></svg>">
+<style>
+  @font-face { font-family: Unbounded; src: url(unbounded-latin-wght-normal.woff2) format("woff2"); font-weight: 200 900; }
+  @font-face { font-family: Onest; src: url(onest-latin-wght-normal.woff2) format("woff2"); font-weight: 100 900; }
+  :root { --ink: #14141a; --soft: #565662; --paper: #eceaf0; --rainbow: linear-gradient(90deg, #2438e6, #0fa9c9, #2fc65a, #f0a81c, #e8336b); }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; }
+  body { font: 400 15px/1.45 Onest, system-ui, sans-serif; color: var(--ink); background: var(--paper); overflow-x: hidden; }
+  button { font: inherit; color: inherit; }
+  #scene { position: relative; min-height: max(100%, 620px); display: flex; flex-direction: column; align-items: center; overflow: hidden; }
+  #glow { position: absolute; left: 50%; top: 40%; width: 150vmin; height: 150vmin; transform: translate(-50%, -50%);
+          filter: blur(70px) saturate(2.6); opacity: .55; pointer-events: none; }
+  header, footer { position: relative; z-index: 3; width: 100%; display: flex; justify-content: space-between; align-items: center;
+                   gap: 1.5rem; padding: 1.4rem 2rem; }
+  h1 { font: 500 1.02rem/1.2 Unbounded, sans-serif; letter-spacing: -.02em; }
+  footer { margin-top: auto; align-items: flex-end; }
+  footer p { max-width: 44ch; text-align: right; font-size: .85rem; color: var(--soft); }
+  #pick { background: var(--ink); color: #fff; border: 0; border-radius: 99px; padding: .7rem 1.25rem; font-weight: 500; cursor: pointer;
+          white-space: nowrap; transition: transform .2s; }
+  #pick:hover { transform: translateY(-2px); }
+  #stage { position: relative; z-index: 2; width: min(46vh, 74vw, 430px); aspect-ratio: 1; flex: none; margin-top: min(1vh, 1rem); }
+  #orb { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 50%;
+         touch-action: manipulation; }
+  :focus-visible { outline: 3px solid var(--ink); outline-offset: 4px; }
+  #orb:focus-visible { outline-offset: -8px; }
+  #c { width: 100%; height: 100%; display: block; }
+  #ring { position: absolute; inset: 0; transform: rotate(-90deg); pointer-events: none; opacity: 0; transition: opacity .5s; }
+  #ring circle { fill: none; stroke: var(--ink); stroke-width: .7; stroke-linecap: round; }
+  .listening #ring { opacity: 1; }
+  .plain { background: radial-gradient(circle at 40% 35%, #fff 0 45%, #cfd6ea 70%, #7f8bd6 100%); width: 74%; height: 74%; margin: 13%; border-radius: 50%; }
+  #text { position: relative; z-index: 3; text-align: center; padding: .3rem 1.2rem 0; min-height: 10.4rem; width: 100%; }
+  #small { color: var(--soft); font-size: 1.05rem; min-height: 1.5rem; }
+  #big { font: 400 clamp(1.8rem, 5.4vw, 4rem)/1.12 Unbounded, sans-serif; letter-spacing: -.045em; overflow-wrap: anywhere; }
+  #big.idle { font-size: clamp(1.25rem, 2.6vw, 1.75rem); letter-spacing: -.035em; line-height: 1.3; }
+  #hint { color: var(--soft); margin-top: .35rem; }
+  #big b { font-weight: inherit; display: inline-block; animation: land .7s cubic-bezier(.2, 1.3, .4, 1) backwards; }
+  @keyframes land { from { opacity: 0; transform: translateY(.45em) scale(.8); filter: blur(8px); } }
+  #share { width: min(460px, 100%); margin: .9rem auto 0; }
+  #share[hidden] { display: none; }
+  #bar { display: flex; gap: 3px; height: 9px; }
+  #bar i { border-radius: 9px; background: #cbc9d4; min-width: 3px; transform-origin: left; animation: grow .8s .25s cubic-bezier(.2, .9, .3, 1) backwards; }
+  #bar i:nth-child(1) { background: var(--rainbow); } #bar i:nth-child(2) { background: var(--ink); } #bar i:nth-child(3) { background: #85839a; }
+  @keyframes grow { from { transform: scaleX(0); } }
+  #key { display: flex; justify-content: center; flex-wrap: wrap; gap: .15rem 1.1rem; margin-top: .5rem; font-size: .9rem; font-variant-numeric: tabular-nums; }
+  #names { list-style: none; padding: 0; }
+  #names li { position: absolute; left: 0; top: 0; z-index: 1; color: var(--soft); white-space: nowrap; will-change: transform; transition: opacity .7s, color .4s; }
+  #names li.far { opacity: .36; }
+  #names li.near { color: var(--ink); font-weight: 600; }
+  #names li.match { color: #fff; background: var(--ink); font-weight: 600; padding: .25rem .8rem; border-radius: 99px; }
+  .stack #names { position: relative; z-index: 3; display: flex; flex-wrap: wrap; justify-content: center; gap: .15rem .8rem; padding: 1.2rem 1.2rem 0; max-width: 640px; }
+  .stack #names li { position: static; transform: none !important; }
+  .stack footer { padding: 1.4rem 1.2rem; } .stack header { padding: 1.2rem; } .stack footer p { max-width: 24ch; }
+  html, body { height: auto; }
+  #scene { min-height: max(100svh, 720px); }
+  #scene.busy #orb { cursor: progress; }
+  #text { min-height: 0; }
+  #tabs { position: relative; z-index: 3; display: inline-flex; background: #fff; border-radius: 99px; padding: 4px; margin-top: 1rem; }
+  #tabs button { border: 0; background: none; border-radius: 99px; padding: .55rem 1.2rem; font-weight: 500; cursor: pointer; }
+  #tabs button[aria-pressed=true] { background: var(--ink); color: #fff; }
+  #tabs button:disabled { color: #8a8894; cursor: not-allowed; }
+  #who { position: relative; z-index: 3; margin-top: .9rem; }
+  #who[hidden] { display: none; }
+  #name { font: 500 1.05rem Onest, sans-serif; color: var(--ink); text-align: center; width: min(290px, 80vw); padding: .7rem 1rem; border: 1.5px solid var(--ink);
+          border-radius: 99px; background: #fff; }
+  #name::placeholder { color: #6d6b78; }
+  #names li button { color: inherit; font: inherit; background: none; border: 0; cursor: pointer; padding: .3rem .5rem; }
+  #names li { font-size: 1.12rem; }
+  #names li.match { padding: .1rem .5rem; }
+  #names li small { font-size: .78rem; opacity: .75; margin-left: .35rem; }
+  #names li button:hover { text-decoration: line-through; }
+  .quiet { background: none; border: 0; padding: .4rem 0; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  #more { position: relative; background: var(--ink); color: #f1f0f4; padding: 5.5rem 1.5rem 4rem; }
+  #more > * { max-width: 760px; margin-left: auto; margin-right: auto; }
+  h2 { font: 400 clamp(1.7rem, 4.6vw, 3rem)/1.18 Unbounded, sans-serif; letter-spacing: -.045em; text-wrap: balance; }
+  #more p { margin-top: 1.1rem; font-size: 1.06rem; line-height: 1.6; color: #cfccd8; }
+  #big.idle { max-width: 30ch; margin: 0 auto; text-wrap: balance; }
+  #more a { color: #fff; }
+  .chart { margin-top: 2.6rem; }
+  .legend { display: flex; flex-wrap: wrap; gap: .3rem 1.6rem; font-size: .92rem; margin-bottom: 1.2rem; }
+  .legend i { display: inline-block; width: 1.6rem; height: .6rem; border-radius: 9px; margin-right: .5rem; }
+  .m { display: grid; grid-template-columns: minmax(9rem, 15rem) 1fr; gap: .3rem 1.2rem; align-items: center; padding: .85rem 0; border-top: 1px solid #34333e; }
+  .m div { display: grid; gap: 6px; }
+  .m span { display: grid; grid-template-columns: 1fr 2.8rem; gap: .7rem; align-items: center; font-variant-numeric: tabular-nums; font-size: .92rem; }
+  .m b { display: block; height: 10px; border-radius: 9px; background: #6f6d7e; }
+  .m span + span b { background: #f1f0f4; }
+  .m:last-child span + span b { background: var(--rainbow); }
+  @media (max-width: 600px) { .m { grid-template-columns: 1fr; } header { padding: 1.2rem; } footer { flex-wrap: wrap; } footer p, .stack footer p { text-align: left; max-width: none; } }
+  @media (prefers-reduced-motion: reduce) { #big b, #bar i { animation: none; } #pick { transition: none; } }
+</style>
+</head>
+<body>
+<main>
+<section id="scene">
+  <canvas id="glow" width="48" height="48" aria-hidden="true"></canvas>
+  <header><h1>Who is speaking?</h1><span id="count"></span></header>
+  <div id="stage">
+    <button id="orb" aria-label="Start recording"><canvas id="c" aria-hidden="true"></canvas></button>
+    <svg id="ring" viewBox="0 0 100 100" aria-hidden="true"><circle id="arc" cx="50" cy="50" r="48.5" pathLength="1" stroke-dasharray="0 1"/></svg>
+  </div>
+  <div id="text">
+    <div aria-live="polite"><p id="small"></p><p id="big" class="idle"></p><p id="hint"></p></div>
+    <div id="share" hidden><div id="bar"></div><div id="key"></div></div>
+    <form id="who"><input id="name" aria-label="Name of the person talking" placeholder="Name of the person" maxlength="18" autocomplete="off"></form>
+    <div id="tabs" role="group" aria-label="What to do"><button id="teach" aria-pressed="true">Teach a voice</button><button id="guess" aria-pressed="false" disabled>Guess who</button></div>
+  </div>
+  <ul id="names" aria-label="Voices it knows"></ul>
+  <footer><button id="pick">Use a recording</button>
+    <p>Your voice stays on this device. Close the page and it's gone.</p>
+    <input id="file" type="file" accept="audio/*,.opus,.ogg,.m4a" hidden></footer>
+</section>
+<section id="more">
+  <h2>The model that scored 100% was the wrong one</h2>
+  <p>This began as a deep learning project at emlyon: recognise 35 classmates from five short recordings each. A simple model got every test clip right. Then I simulated a different microphone, and it fell to 28%. It had probably learned the rooms and the microphones along with the voices.</p>
+  <div class="chart" role="table" aria-label="Accuracy of five models on the original recordings and on a simulated new microphone">
+    <div class="legend"><span><i style="background:#6f6d7e"></i>Original recordings</span><span><i style="background:#f1f0f4"></i>Simulated new microphone</span></div>
+    <div class="m" role="row"><strong role="rowheader">Averages + SVM</strong><div><span role="cell"><b style="width:100%"></b>100%</span><span role="cell"><b style="width:28%"></b>28%</span></div></div>
+    <div class="m" role="row"><strong role="rowheader">Recurrent network (GRU)</strong><div><span role="cell"><b style="width:83%"></b>83%</span><span role="cell"><b style="width:28%"></b>28%</span></div></div>
+    <div class="m" role="row"><strong role="rowheader">WavLM, general</strong><div><span role="cell"><b style="width:94%"></b>94%</span><span role="cell"><b style="width:18%"></b>18%</span></div></div>
+    <div class="m" role="row"><strong role="rowheader">WavLM, trained on speakers</strong><div><span role="cell"><b style="width:96%"></b>96%</span><span role="cell"><b style="width:69%"></b>69%</span></div></div>
+    <div class="m" role="row"><strong role="rowheader">Same, plus varied sound</strong><div><span role="cell"><b style="width:94%"></b>94%</span><span role="cell"><b style="width:86%"></b>86%</span></div></div>
+  </div>
+  <p>What helped was a network that had already heard many other speakers (WavLM, fine-tuned for speaker verification), and training on more varied sound. The new microphone is simulated, so real phones can be harder: in a small test with voice notes, it recognised two of three friends.</p>
+  <p>The orb above uses the same kind of network in a smaller browser version. It compares your voice with the ones you teach it, and it always picks the closest, even for a stranger. None of my classmates' recordings are on this site.</p>
+  <p>Made by Sudhanshu Dubey with AI-assisted coding.<span id="code" hidden> <a id="repo">See the code</a></span></p>
+</section>
+</main>
+
+<script id="frag" type="x-shader/x-fragment">
+precision highp float;
+uniform vec2 res; uniform float t, level, treble, think, flash; uniform vec2 tilt;
+
+float wave(vec3 p) {
+  float s = t * .55;
+  vec3 q = p + .35 * sin(p.yzx * 2.1 + vec3(s, -s * .8, s * .6));
+  float slow = sin(q.x * 2.6 + s) * sin(q.y * 3.1 - s * .9) + .6 * sin(q.z * 4.3 + q.y * 2. + s * 1.3);
+  float voice = sin(q.y * 7. + t * 3.1) * sin(q.x * 6. - t * 2.4) + .5 * sin(q.z * 11. + q.x * 5. + t * 4.);
+  return slow * (.030 + .030 * level + .012 * think) + voice * (.055 * level + .012 * think) ;
+}
+float ripple(vec3 p) {
+  vec3 q = p + .5 * sin(p.yzx * 2.7 + t * .23) + .25 * sin(p.zxy * 5.1 - t * .31);
+  return sin(q.y * 13. + 3. * sin(q.x * 2.3 + t * .3)) * .5 + sin(q.y * 21. + q.x * 6. - t * .5) * .3
+       + treble * sin(length(p.xy) * 38. - t * 9.) * .9;
+}
+float map(vec3 p) { float r = length(p); return r - .74 * (1. + wave(p / r) + .025 * sin(t * .9) + .10 * level); }
+
+float strip(float x, float c, float w) { float d = (x - c) / w; return exp(-min(d * d, 30.)); }
+float room(vec3 d) {                                   // an invented photo studio: light walls, lamps, dark gaps
+  float y = d.y + .16 * sin(d.x * 4. + t * .2) + .07 * sin(d.x * 9. - t * .3);
+  float l = .80 + .16 * y;
+  l += .55 * strip(y, .42, .13) + .40 * strip(y, -.30, .10) + .25 * strip(d.x, -.55, .16);
+  l -= .85 * strip(y, .68, .07) + .60 * strip(y, -.62, .06) + .55 * strip(d.x, .74, .09) + .45 * strip(d.x, -.84, .05);
+  return l;
+}
+vec3 bend(vec3 v, vec3 n, float eta) {                 // refraction that cannot fail at the edge
+  float c = clamp(-dot(n, v), 0., 1.), k = max(1. - eta * eta * (1. - c * c), 0.);
+  return eta * v + (eta * c - sqrt(k + 1e-6)) * n;
+}
+vec3 hue(float x) { return clamp(1.5 - abs(4. * x - vec3(3., 2., 1.)), 0., 1.); }     // red to blue
+
+void main() {
+  vec2 uv = (gl_FragCoord.xy * 2. - res) / res.y;
+  vec3 ro = vec3(uv, 1.3), rd = vec3(0., 0., -1.), p = ro;
+  float near = 9., d; bool hit = false; vec3 edge = ro;
+  for (int i = 0; i < 110; i++) {
+    d = map(p); if (d < near) { near = d; edge = p; }
+    if (d < .0015) { hit = true; break; }
+    p += rd * max(d * .5, .003);
+    if (p.z < -1.) break;
+  }
+  float px = 2.2 / res.y;
+  vec2 fl = (uv - vec2(0., -.93)) * vec2(.8, 5.); float shade = .20 * exp(-min(14. * dot(fl, fl), 30.));
+  if (!hit && near > px) { gl_FragColor = vec4(vec3(.25, .25, .38) * shade, shade); return; }
+
+  vec2 e = vec2(.004, -.004);
+  if (!hit) p = edge;                                   // soft outline: shade the closest point
+  p += vec3(1e-4, 2e-4, 0.);
+  vec3 n = normalize(e.xyy * map(p + e.xyy) + e.yyx * map(p + e.yyx) + e.yxy * map(p + e.yxy) + e.xxx * map(p + e.xxx));
+  vec3 q = normalize(p); float k = ripple(q); vec2 h = vec2(.01, 0.);
+  vec3 g = vec3(ripple(q + h.xyy) - k, ripple(q + h.yxy) - k, ripple(q + h.yyx) - k) / h.x;
+  float calmEdge = smoothstep(.10, .55, n.z);             // no fine ripples where the glass turns away
+  n = normalize(n - calmEdge * (.012 + .010 * level) * (g - n * dot(g, n)));
+  n = normalize(vec3(n.xy, max(n.z, .06)));             // never let the glass face away
+  float face = clamp(n.z, 0., 1.), rim = pow(max(1. - face, 1e-4), 2.2);
+
+  vec3 col = vec3(0.), sum = vec3(0.);
+  for (int i = 0; i < 9; i++) {                        // each colour bends a little differently
+    float w = float(i) / 8.;
+    vec3 c = hue(w);
+    vec3 r = bend(rd, n, 1. / (1.10 + (.16 + .10 * level) * w));
+    r = normalize(r + n * -.55 * rim + vec3(0., 0., -1e-3));
+    r.xy += tilt * .25;
+    float light = room(normalize(vec3(r.xy * 1.75, r.z)));
+    light = light > -5. ? min(light, 2.) : 1.;          // also catches failed pixels
+    col += c * light; sum += c;
+  }
+  col /= sum;
+  col = mix(vec3(dot(col, vec3(.33))), col, 1.0 + 1.5 * rim);
+  vec3 film = .5 + .5 * cos(6.283 * (1.6 * face + .22 * k + .05 * t + .5 * think * sin(t) + vec3(0., .33, .67)));
+  col = mix(col, col * (.35 + 1.15 * film), smoothstep(.12, .85, rim) * .85);
+  col = mix(col, vec3(.90, .92, 1.0), .34 * face);
+  vec3 m = reflect(rd, n);
+  col += .85 * pow(max(dot(m, normalize(vec3(-.45, .75, .55))), 0.), 60.) + .30 * pow(max(dot(m, normalize(vec3(.6, -.5, .6))), 0.), 30.);
+  col += film * flash * .35;
+  float a = hit ? 1. : 1. - smoothstep(0., px, near);
+  if (!(col.r + col.g + col.b >= 0.)) col = mix(vec3(.96), .5 + .5 * film, rim);   // a failed pixel takes a calm colour
+  gl_FragColor = vec4(clamp(col, 0., 1.) * a, a);
+}
+</script>
+
+<script type="module">
+const $ = id => document.getElementById(id);
+const orb = $("orb"), canvas = $("c"), scene = $("scene");
+const SECONDS = 8, MIN_SECONDS = 2, RATE = 16000;
+const LINES = ["The last train was almost empty, so I read my book all the way home.", "I put the kettle on, opened the window, and listened to the rain.",
+  "My neighbour grows tomatoes on the roof and gives half of them away.", "We walked along the river until the street lights came on.",
+  "She fixed the old radio with a spoon and a lot of patience."];
+let state = "idle", mode = "teach", level = 0, treble = 0, think = 0, flash = 0, clock = 0, tilt = [0, 0], aim = [0, 0], line = 0;
+let mic = null, people = [], download = 0;
+const TEMP = .02, CLOSE = .01;                        // tuned on simulated small groups
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+
+/* ---------- the speaker model runs in a worker, so the orb keeps moving ---------- */
+const worker = new Worker("worker.js", { type: "module" }), waiting = new Map();
+let ready = false, ticket = 0;
+worker.onmessage = ({ data }) => {
+  if (data.type === "progress") { download = data.loaded / data.total;
+    if (state === "thinking") $("hint").textContent = `Getting the voice model: ${Math.round(data.loaded / 1e6)} of ${Math.round(data.total / 1e6)} MB, only the first time`; }
+  else if (data.type === "ready") { ready = true; if (state === "thinking") $("hint").textContent = "This can take a few seconds"; }
+  else { const w = waiting.get(data.id); waiting.delete(data.id); if (w) data.type === "vector" ? w.ok(data.vector) : w.no(new Error(data.message)); }
+};
+worker.onerror = () => { for (const w of waiting.values()) w.no(new Error("worker")); waiting.clear(); };
+const embed = audio => new Promise((ok, no) => { waiting.set(++ticket, { ok, no }); worker.postMessage({ type: "embed", id: ticket, audio }, [audio.buffer]); });
+const unit = v => { const n = Math.hypot(...v); return v.map(x => x / n); };
+const mean = vs => unit(vs[0].map((_, i) => vs.reduce((s, v) => s + v[i], 0)));
+const dot = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);
+
+/* ---------- words on the page ---------- */
+function say(small, big, hint, quiet = true) {
+  $("small").textContent = small; $("hint").textContent = hint;
+  const b = $("big"); b.className = quiet ? "idle" : ""; b.removeAttribute("aria-label");
+  if (quiet) b.textContent = big;
+  else { b.replaceChildren(...[...big].map((ch, i) => { const s = document.createElement("b"); s.textContent = ch === " " ? "\u00a0" : ch;
+         s.style.animationDelay = i * 45 + "ms"; s.ariaHidden = "true"; return s; })); b.setAttribute("aria-label", big); }
+  $("share").hidden = true; scene.classList.toggle("listening", state === "listening"); scene.classList.toggle("busy", state === "thinking");
+  for (const p of people) p.el.className = "";
+  const busy = state === "listening" || state === "thinking" || state === "asking";
+  $("who").hidden = mode !== "teach" || busy; $("tabs").style.visibility = busy ? "hidden" : ""; $("pick").disabled = busy;
+}
+function home() {
+  state = "idle";
+  if (mode === "guess") say("", "Who is it now?", "Press the orb and let one of them talk");
+  else if (!people.length) say("", "Teach it a voice", "Type a name, press the orb and talk for 8 seconds");
+  else if (people.length === 1) say("", "Now a second person", `It needs someone to tell apart from ${people[0].name}`);
+  else say("", "Teach it another voice", "Or switch to Guess who");
+}
+function setMode(m) {
+  mode = m; $("teach").setAttribute("aria-pressed", m === "teach"); $("guess").setAttribute("aria-pressed", m === "guess"); home();
+}
+$("teach").onclick = () => setMode("teach"); $("guess").onclick = () => setMode("guess");
+function refresh() {
+  $("guess").disabled = people.length < 2;
+  $("count").textContent = people.length ? `${people.length} ${people.length === 1 ? "voice" : "voices"}` : "";
+  for (const p of people) { p.note.textContent = p.vectors.length > 1 ? `${p.vectors.length} clips` : ""; }
+  arrange();
+}
+
+/* ---------- learning and guessing ---------- */
+async function use(audio) {
+  const name = $("name").value.trim(), teaching = mode === "teach";
+  state = "thinking";
+  say("", teaching ? `Learning ${name}'s voice` : "Comparing voices", ready ? "This can take a few seconds" : "Getting the voice model, about 100 MB, only the first time");
+  let v;
+  try { v = unit(Array.from(await embed(audio))); }
+  catch (err) { console.error(err); state = "idle"; say("", "The voice model didn't load", "Check your connection and try again. Chrome or Safari on a computer works best"); return; }
+  if (teaching) {
+    let p = people.find(x => x.name.toLowerCase() === name.toLowerCase());
+    if (!p) { p = seatOne(name); people.push(p); }
+    p.vectors.push(v); p.print = mean(p.vectors); $("name").value = "";
+    state = "result"; flash = 1; refresh();
+    say("Nice to meet you,", p.name, people.length < 2 ? "Now teach it a second person" : p.vectors.length < 2 ? "Record the same person again for a safer guess, or try Guess who" : "Ready when you are", false);
+    p.el.className = "match";
+  } else {
+    const sims = people.map(p => dot(p.print, v)), best = Math.max(...sims), raw = sims.map(s => Math.exp((s - best) / TEMP)), all = raw.reduce((a, b) => a + b);
+    const top = people.map((p, i) => ({ p, share: raw[i] / all, sim: sims[i] })).sort((a, b) => b.sim - a.sim);
+    const close = top[0].sim - top[1].sim < CLOSE;
+    state = "result"; flash = 1;
+    say("This sounds like", top[0].p.name, close ? `Close call with ${top[1].p.name}. Teaching each voice twice helps` : "Press the orb to guess again", false);
+    reveal(top);
+  }
+}
+function reveal(top) {
+  const show = top.slice(0, 3), rest = Math.max(0, 1 - show.reduce((s, x) => s + x.share, 0)), pc = x => Math.round(x * 100) + "%";
+  const parts = show.map(x => [x.p.name, x.share]); if (top.length > 3) parts.push(["others", rest]);
+  $("bar").replaceChildren(...parts.map(([, x]) => { const i = document.createElement("i"); i.style.flex = Math.max(x, .004) + " 1 0"; return i; }));
+  $("key").replaceChildren(...parts.map(([n, x]) => { const s = document.createElement("span"); s.textContent = `${n} ${pc(x)}`; return s; }));
+  $("share").hidden = false;
+  top.forEach((x, k) => x.p.el.className = k === 0 ? "match" : k < 3 ? "near" : "far");
+}
+
+/* ---------- recording ---------- */
+const tap = `registerProcessor("tap", class extends AudioWorkletProcessor {
+  process(i) { if (i[0][0]) this.port.postMessage(i[0][0].slice()); return true; } })`;
+
+async function start() {
+  state = "asking"; say("", "Allow the microphone", "Your browser is asking for permission", true);
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia(
+      { audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    const ctx = new AudioContext();
+    const url = URL.createObjectURL(new Blob([tap], { type: "text/javascript" }));
+    await ctx.audioWorklet.addModule(url);
+    const src = ctx.createMediaStreamSource(stream), node = new AudioWorkletNode(ctx, "tap"), ear = ctx.createAnalyser();
+    ear.fftSize = 1024; ear.smoothingTimeConstant = .55;
+    mic = { stream, ctx, ear, bins: new Uint8Array(ear.frequencyBinCount), wave: new Float32Array(1024), chunks: [], n: 0 };
+    node.port.onmessage = m => {
+      if (state !== "listening") return;
+      mic.chunks.push(m.data); mic.n += m.data.length;
+      const left = Math.ceil(SECONDS - mic.n / ctx.sampleRate);
+      if (left !== mic.left) { mic.left = left; $("hint").textContent = `${Math.max(left, 0)} seconds left. Press again to stop`; }
+      if (mic.n >= SECONDS * ctx.sampleRate) stop();
+    };
+    src.connect(ear); src.connect(node); node.connect(ctx.destination);
+    state = "listening"; orb.setAttribute("aria-label", "Stop recording");
+    say(`Read this, or say anything`, LINES[line++ % LINES.length], `${SECONDS} seconds left. Press again to stop`);
+  } catch (err) {
+    state = "idle";
+    say("", "I can't use the microphone", "Allow it in your browser, or use a recording", true);
+  }
+}
+async function to16k(samples, rate) {
+  const off = new OfflineAudioContext(1, Math.ceil(samples.length * RATE / rate), RATE), buf = off.createBuffer(1, samples.length, rate);
+  buf.copyToChannel(samples, 0);
+  const src = off.createBufferSource(); src.buffer = buf; src.connect(off.destination); src.start();
+  return (await off.startRendering()).getChannelData(0).slice();
+}
+async function stop() {
+  const { stream, ctx, chunks, n } = mic, rate = ctx.sampleRate;
+  stream.getTracks().forEach(x => x.stop()); ctx.close(); mic = null; state = "thinking";
+  orb.setAttribute("aria-label", "Start recording");
+  const all = new Float32Array(n); let at = 0; for (const c of chunks) { all.set(c, at); at += c.length; }
+  await check(all, rate);
+}
+async function check(all, rate) {
+  let peak = 0; for (const x of all) peak = Math.max(peak, Math.abs(x));
+  if (all.length < MIN_SECONDS * rate) { state = "idle"; say("", "That was too short", "Talk for at least 2 seconds"); return; }
+  if (peak < .01) { state = "idle"; say("", "I heard only silence", "Check your microphone and try again"); return; }
+  await use(await to16k(all, rate));
+}
+function named() {
+  if (mode !== "teach" || $("name").value.trim()) return true;
+  say("", "Who is talking?", "Type a name first"); $("name").focus(); return false;
+}
+orb.addEventListener("click", () => {
+  if (state === "listening") stop();
+  else if ((state === "idle" || state === "result") && named()) { worker.postMessage({ type: "load" }); start(); }
+});
+$("who").addEventListener("submit", ev => { ev.preventDefault(); if (state !== "thinking") orb.click(); });
+$("pick").addEventListener("click", () => { if (named()) $("file").click(); });
+$("file").addEventListener("change", async ev => {
+  const f = ev.target.files[0]; ev.target.value = ""; if (!f) return;
+  state = "thinking"; say("", "Reading the file", f.name);
+  try {
+    const ctx = new AudioContext(), buf = await ctx.decodeAudioData(await f.arrayBuffer()); ctx.close();
+    const n = Math.min(buf.length, buf.sampleRate * 20), mono = new Float32Array(n);
+    for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < n; i++) mono[i] += d[i] / buf.numberOfChannels; }
+    await check(mono, buf.sampleRate);
+  } catch (err) { state = "idle"; say("", "I can't read this file", "Try a WAV, MP3 or M4A recording"); }
+});
+scene.addEventListener("pointermove", ev => { const b = orb.getBoundingClientRect();
+  aim = [(ev.clientX - b.left) / b.width * 2 - 1, 1 - (ev.clientY - b.top) / b.height * 2].map(x => Math.max(-1.5, Math.min(1.5, x))); });
+scene.addEventListener("pointerleave", () => aim = [0, 0]);
+
+/* ---------- the people float around the orb ---------- */
+function seatOne(name) {
+  const el = document.createElement("li"), b = document.createElement("button"), note = document.createElement("small");
+  b.append(name, note); b.setAttribute("aria-label", `Forget ${name}`); b.title = `Forget ${name}`; el.append(b); $("names").append(el);
+  const p = { name, el, note, vectors: [], seed: Math.random() * 9 };
+  b.onclick = () => { if (state === "listening" || state === "thinking") return; people = people.filter(x => x !== p); el.remove(); refresh(); if (people.length < 2) setMode("teach"); else home(); };
+  return p;
+}
+function arrange() {
+  const s = scene.getBoundingClientRect(), o = $("stage").getBoundingClientRect(), R = o.width * .40, room = s.width / 2 - R, stack = room < 190;
+  scene.classList.toggle("stack", stack);
+  if (stack) return;
+  const cx = o.left - s.left + o.width / 2, cy = o.top - s.top + o.height / 2;
+  people.forEach((p, i) => {
+    const left = i % 2 === 0, side = people.filter((_, j) => j % 2 === i % 2), k = (i - i % 2) / 2, ring = k % 2, rows = side.length;
+    const r = R + Math.min(room - 80, [150, 290][ring] * Math.min(1, room / 380)), y = rows > 1 ? (-.42 + .84 * k / (rows - 1)) * o.height : (left ? -.06 : .06) * o.height;
+    const x = (left ? -1 : 1) * Math.sqrt(Math.max(r * r - y * y, 1));
+    Object.assign(p, { ux: x / r, uy: y / r, ring, x: cx + x, y: cy + y });
+  });
+}
+addEventListener("resize", arrange); document.fonts?.ready.then(arrange);
+const past = new Float32Array(90);                       // the last moments of the voice, so it can travel outwards
+function drift() {
+  past.copyWithin(1, 0); past[0] = level;
+  if (scene.classList.contains("stack")) return;
+  for (const p of people) {
+    if (p.x === undefined) continue;
+    const hit = Math.min(1, past[6 + p.ring * 9] * 1.5), swirl = think * Math.sin(clock * 2.4 - p.ring * 1.1 + p.uy * 2.);
+    const push = 26 * hit + 12 * swirl, float = calm.matches ? 0 : 1;
+    const x = p.x + p.ux * push + float * 5 * Math.sin(clock * .5 + p.seed), y = p.y + p.uy * push + float * 6 * Math.cos(clock * .42 + p.seed * 1.3);
+    p.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%) scale(${(1 + .32 * hit + .05 * swirl).toFixed(3)})`;
+    if (state === "listening") p.el.style.color = hit > .3 ? "#14141a" : ""; else if (p.el.style.color) p.el.style.color = "";
+  }
+}
+
+/* ---------- drawing ---------- */
+const gl = canvas.getContext("webgl", { alpha: true, premultipliedAlpha: true, antialias: false });
+let U = null;
+function build() {
+  const make = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
+  const p = gl.createProgram();
+  gl.attachShader(p, make(gl.VERTEX_SHADER, "attribute vec2 a; void main() { gl_Position = vec4(a, 0., 1.); }"));
+  gl.attachShader(p, make(gl.FRAGMENT_SHADER, $("frag").textContent));
+  gl.linkProgram(p); gl.useProgram(p);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  const a = gl.getAttribLocation(p, "a"); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
+  U = {}; for (const k of ["res", "t", "level", "treble", "think", "flash", "tilt"]) U[k] = gl.getUniformLocation(p, k);
+}
+const glow = $("glow").getContext("2d");
+let before = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min((now - before) / 1000, .05); before = now;
+  let want = 0, high = 0;
+  if (state === "listening" && mic) {
+    mic.ear.getFloatTimeDomainData(mic.wave); mic.ear.getByteFrequencyData(mic.bins);
+    let s = 0; for (const x of mic.wave) s += x * x;
+    want = Math.min(1, Math.sqrt(Math.sqrt(s / mic.wave.length)) * 2.1);
+    if (want < .12) want = 0;
+    for (let i = 45; i < 170; i++) high += mic.bins[i];
+    high = Math.min(1, high / 125 / 110);
+  }
+  const gentle = calm.matches ? .25 : 1;
+  level += (want * gentle - level) * (want > level ? .35 : .10);          // quick to rise, slow to settle
+  treble += (high * gentle * want - treble) * .2;
+  think += ((state === "thinking" ? 1 : 0) * gentle - think) * .05;
+  flash *= .975;
+  tilt = tilt.map((x, i) => x + (aim[i] - x) * .06);
+  if (!calm.matches || state !== "idle" || clock === 0) clock += dt * (1 + 1.2 * level + 2.2 * think) * gentle + (clock === 0 ? 3 : 0);
+  drift();
+  $("arc").setAttribute("stroke-dasharray", `${mic ? Math.min(1, mic.n / SECONDS / mic.ctx.sampleRate) : 0} 1`);
+  if (!U) return;
+  const size = Math.round(canvas.clientWidth * Math.min(devicePixelRatio, 2));
+  if (!size) return;
+  if (canvas.width !== size) { canvas.width = canvas.height = size; gl.viewport(0, 0, size, size); }
+  gl.uniform2f(U.res, size, size); gl.uniform2f(U.tilt, ...tilt);
+  gl.uniform1f(U.t, clock); gl.uniform1f(U.level, level); gl.uniform1f(U.treble, treble);
+  gl.uniform1f(U.think, think); gl.uniform1f(U.flash, flash);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  glow.globalAlpha = .12; glow.drawImage(canvas, 0, 0, 48, 48);       // the orb's own light, blurred behind everything
+}
+try { if (!gl) throw new Error("no WebGL"); build(); } catch (err) { console.warn(err); U = null; canvas.outerHTML = '<div class="plain"></div>'; }
+requestAnimationFrame(frame);
+home();
+if (location.hostname.endsWith(".github.io")) {
+  $("repo").href = `https://github.com/${location.hostname.split(".")[0]}/${location.pathname.split("/")[1] || location.hostname}`; $("code").hidden = false;
+}
+</script>
+</body>
+</html>
