@@ -3,6 +3,7 @@ import { AutoProcessor, WavLMForXVector, env } from "https://cdn.jsdelivr.net/np
 
 const MODEL = "Xenova/wavlm-base-plus-sv";              // WavLM Base+ fine-tuned for speaker verification, 102 MB version
 env.allowLocalModels = false;
+if (self.crossOriginIsolated) env.backends.onnx.wasm.numThreads = Math.max(1, Math.min(8, navigator.hardwareConcurrency - 2));
 let loading = null;
 
 function load() {
