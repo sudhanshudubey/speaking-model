@@ -25,4 +25,4 @@ python -m http.server 8700
 
 Then open http://localhost:8700. Opening `index.html` directly does not work, because browsers block workers there.
 
-Made by Sudhanshu Dubey with AI-assisted coding. Fonts: Unbounded and Onest.
+Made by Sudhanshu Dubey. Fonts: Unbounded and Onest.
